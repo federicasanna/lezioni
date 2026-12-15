@@ -413,6 +413,8 @@ try{Object.assign(STATE,window.__DATA.state||{})}catch(e){}
 /* fallback locale se il salvataggio nell'app non è disponibile */
 let LOCAL_ONLY=false;
 try{const ls=JSON.parse(localStorage.getItem('ciofs_state_v2')||'null');if(ls&&ls.savedAt>(STATE.savedAt||0))Object.assign(STATE,ls)}catch(e){}
+/* dicembre 2026: tolte le 30 ore aggiuntive su richiesta */
+if(!STATE.migNoExtra){STATE.extraHours=0;STATE.migNoExtra=1;STATE.savedAt=Date.now();try{localStorage.setItem('ciofs_state_v2',JSON.stringify(STATE))}catch(e){}}
 
 const pad=n=>String(n).padStart(2,'0');
 function parseD(s){const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)}
