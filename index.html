@@ -183,14 +183,16 @@ const ENC={"v": 1, "iter": 310000, "salt": "zH3KhNsygVKx37ZELH/2xQ==", "iv": "XW
   async function open(key){
     const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:u8(ENC.iv)},key,u8(ENC.ct));
     window.__DATA=JSON.parse(new TextDecoder().decode(pt));
+    const code=document.getElementById('appcode').textContent;
     document.body.classList.remove('locked');
-    const s=document.createElement('script');s.text=document.getElementById('appcode').textContent;document.body.appendChild(s);
+    const s=document.createElement('script');s.text=code;document.body.appendChild(s);
   }
   async function derive(email,pw){
     const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(email.trim().toLowerCase()+'\n'+pw),'PBKDF2',false,['deriveKey']);
     return crypto.subtle.deriveKey({name:'PBKDF2',salt:u8(ENC.salt),iterations:ENC.iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},true,['decrypt']);
   }
-  (async()=>{try{const k=localStorage.getItem('ciofs_key');if(k){const key=await crypto.subtle.importKey('raw',u8(k),'AES-GCM',true,['decrypt']);await open(key);}}catch(e){try{localStorage.removeItem('ciofs_key')}catch(_){}}})();
+  const auto=async()=>{try{const k=localStorage.getItem('ciofs_key');if(k){const key=await crypto.subtle.importKey('raw',u8(k),'AES-GCM',true,['decrypt']);await open(key);}}catch(e){try{localStorage.removeItem('ciofs_key')}catch(_){}}};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',auto);else auto();
   document.getElementById('lf').addEventListener('submit',async ev=>{
     ev.preventDefault();const le=document.getElementById('le'),lb=document.getElementById('lb');le.textContent='';lb.disabled=true;lb.textContent='Accesso…';
     try{const key=await derive(document.getElementById('lu').value,document.getElementById('lp').value);await open(key);
@@ -689,6 +691,9 @@ async function checkMail(){
       list.filter(m=>String(m.sender||'').toLowerCase().includes(MAIL_FROM)).forEach(m=>msgs.push({id:m.id,date:m.date||'',ms:+m.internalDate||Date.parse(m.date)||0}));
     }
     const seen=new Set();msgs=msgs.filter(m=>!seen.has(m.id)&&seen.add(m.id)).sort((a,b)=>a.ms-b.ms);
+    const done=new Set(STATE.seenMsgs||[]); const allIds=msgs.map(m=>m.id);
+    msgs=msgs.filter(m=>!done.has(m.id));
+    if(!msgs.length&&allIds.length){MAIL={busy:false,msg:'Nessuna mail nuova: tutto già aggiornato.',report:null};render();return}
     if(!msgs.length){MAIL={busy:false,msg:'Nessuna mail con orari trovata negli ultimi 4 mesi.',report:null};render();return}
     const lib=await pdfLib();
     const found={};let nPdf=0;
@@ -710,7 +715,7 @@ async function checkMail(){
         nPdf++;
       }
     }
-    if(!nPdf){MAIL={busy:false,msg:`Ho letto ${msgs.length} mail ma non ho trovato PDF di orario.`,report:null};render();return}
+    if(!nPdf){STATE.seenMsgs=[...done,...msgs.map(m=>m.id)];persist();MAIL={busy:false,msg:`Ho letto ${msgs.length} mail ma non ho trovato PDF di orario.`,report:null};render();return}
     // confronto
     const pw=STATE.pdfWeeks||{};
     const rep={weeks:[],same:0,orphan:0,found};
@@ -727,7 +732,8 @@ async function checkMail(){
       rep.weeks.push(Object.assign({},nw,{isNew,removed,added,changed,oldH:cur.reduce((s,l)=>s+l.end-l.start,0),newH:nw.lessons.reduce((s,l)=>s+l.end-l.start,0)}));
     });
     STATE.lastCheck=Date.now();
-    if(!rep.weeks.length){MAIL={busy:false,msg:`Tutto già aggiornato: ${nPdf} PDF di orario letti da ${msgs.length} mail, nessuna differenza con i dati dell'app.`,report:null};render();return}
+    rep.msgIds=msgs.map(m=>m.id);
+    if(!rep.weeks.length){STATE.seenMsgs=[...done,...rep.msgIds];persist();MAIL={busy:false,msg:`Tutto già aggiornato: ${nPdf} PDF di orario letti da ${msgs.length} mail, nessuna differenza con i dati dell'app.`,report:null};render();return}
     MAIL={busy:false,msg:`Ho letto ${nPdf} PDF di orario da ${msgs.length} mail. Ecco cosa cambia:`,report:rep};render();
   }catch(e){
     MAIL={busy:false,err:true,msg:e&&e.plain?esc(e.message):errText(e),report:null};render();
@@ -737,6 +743,7 @@ async function applyUpdate(){
   const rep=MAIL.report; if(!rep||MAIL.busy) return;
   STATE.pdfWeeks=STATE.pdfWeeks||{};
   rep.weeks.forEach(w=>{STATE.pdfWeeks[w.mon]={n:w.n,mon:w.mon,file:w.file,mailDate:w.mailDate,lessons:w.lessons}});
+  STATE.seenMsgs=[...new Set([...(STATE.seenMsgs||[]),...(rep.msgIds||[])])];
   const nW=rep.weeks.length;
   STATE.lastUpdate={at:Date.now(),text:`${nW} ${nW===1?'settimana aggiornata':'settimane aggiornate'}`};
   // rimuovi modifiche manuali rimaste senza lezione
@@ -821,11 +828,14 @@ async function syncCalendar(onStep){
 /* ===== VERSIONE AUTONOMA: collegamento diretto a Google (Gmail + Calendar) ===== */
 const G_SCOPES='https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.events';
 let G_TOKEN=null,G_EXP=0,G_CLIENT=null,G_PENDING=null;
+try{const s=JSON.parse(localStorage.getItem('g_tok')||'null');if(s&&s.exp>Date.now()){G_TOKEN=s.t;G_EXP=s.exp}}catch(e){}
+function gSave(){try{localStorage.setItem('g_tok',JSON.stringify({t:G_TOKEN,exp:G_EXP}));localStorage.setItem('g_ok','1')}catch(e){}}
+function gForget(){G_TOKEN=null;G_EXP=0;try{localStorage.removeItem('g_tok')}catch(e){}}
 function gReady(){return !!(window.google&&google.accounts&&google.accounts.oauth2)}
 function gClient(){
   if(G_CLIENT||!STATE.googleClientId||!gReady()) return G_CLIENT;
-  G_CLIENT=google.accounts.oauth2.initTokenClient({client_id:STATE.googleClientId,scope:G_SCOPES,
-    callback:(r)=>{ if(r&&r.access_token){G_TOKEN=r.access_token;G_EXP=Date.now()+((+r.expires_in||3500)-60)*1000;const f=G_PENDING;G_PENDING=null;f&&f()}
+  G_CLIENT=google.accounts.oauth2.initTokenClient({client_id:STATE.googleClientId,scope:G_SCOPES,hint:'federica91sanna@gmail.com',include_granted_scopes:true,
+    callback:(r)=>{ if(r&&r.access_token){G_TOKEN=r.access_token;G_EXP=Date.now()+((+r.expires_in||3500)-60)*1000;gSave();const f=G_PENDING;G_PENDING=null;f&&f()}
       else{MAIL={busy:false,err:true,msg:'Accesso a Google non riuscito.',report:null};render()} },
     error_callback:(e)=>{G_PENDING=null;MAIL={busy:false,err:true,msg:'Accesso a Google annullato o bloccato'+(e&&e.type?' ('+esc(e.type)+')':'')+'.',report:null};render()}});
   return G_CLIENT;
@@ -835,13 +845,14 @@ function withGoogle(fn){
   if(!STATE.googleClientId){MAIL={busy:false,err:true,msg:'Inserisci prima il Client ID di Google qui sotto.',report:null};render();return}
   if(G_TOKEN&&Date.now()<G_EXP){fn();return}
   const c=gClient(); if(!c){MAIL={busy:false,err:true,msg:'Il servizio di accesso Google non si è caricato: controlla la connessione e riprova.',report:null};render();return}
-  G_PENDING=fn; c.requestAccessToken({prompt:G_TOKEN?'':'consent'});
+  let ok=false;try{ok=localStorage.getItem('g_ok')==='1'}catch(e){}
+  G_PENDING=fn; c.requestAccessToken({prompt:ok?'':'consent'});
 }
 async function gFetch(url,opt={}){
   const r=await fetch(url,Object.assign({},opt,{headers:Object.assign({'Authorization':'Bearer '+G_TOKEN,'Content-Type':'application/json'},opt.headers||{})}));
   if(r.status===204) return {};
   const j=await r.json().catch(()=>({}));
-  if(!r.ok){const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.code=r.status===401?'authz':r.status===403?'permission':r.status===429?'rate':'http';e.status=r.status;throw e}
+  if(!r.ok){if(r.status===401)gForget();const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.code=r.status===401?'authz':r.status===403?'permission':r.status===429?'rate':'http';e.status=r.status;throw e}
   return j;
 }
 const GM='https://gmail.googleapis.com/gmail/v1/users/me/', GC='https://www.googleapis.com/calendar/v3/calendars/';
@@ -875,7 +886,7 @@ function mailCard(){
     h+=`<div class="card" style="margin-top:10px"><b>Collega Google</b><div class="room" style="margin:4px 0 8px">Incolla il Client ID creato su Google Cloud (finisce con .apps.googleusercontent.com).</div>
       <div class="editor" style="margin:0"><label class="full">Client ID<input id="gcid" value="${esc(STATE.googleClientId||'')}" placeholder="123…-abc.apps.googleusercontent.com"></label>
       <div class="acts"><button class="btn-save" data-gsave>Salva</button>${STATE.googleClientId?'<button class="btn-cancel" data-gcancel>Annulla</button>':''}</div></div></div>`;
-  }else h+=`<div class="room" style="margin-top:6px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:12px">Versione 23/12 · <button class="st-btn" data-reload style="color:var(--muted);font-size:12px;text-decoration:underline">Ricarica app</button></span><button class="st-btn" data-gcfg style="color:var(--muted);font-size:12px;text-decoration:underline">Impostazioni Google</button></div>`;
+  }else h+=`<div class="room" style="margin-top:6px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:12px">Versione 23/12 b · <button class="st-btn" data-reload style="color:var(--muted);font-size:12px;text-decoration:underline">Ricarica app</button></span><button class="st-btn" data-gcfg style="color:var(--muted);font-size:12px;text-decoration:underline">Impostazioni Google</button></div>`;
   return h;
 }
 let G_SHOWCFG=false;
