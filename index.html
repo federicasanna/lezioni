@@ -513,7 +513,8 @@ function vOggi(){
   const wkL=ALL.filter(l=>l.date>=addDays(t,-(parseD(t).getDay()+6)%7)&&l.date<=addDays(t,6-(parseD(t).getDay()+6)%7)&&counted(l));
   const extra=+STATE.extraHours||0;
   const done=sum(ALL.filter(l=>status(l)==='done'))+extra;
-  const tot=sum(ALL.filter(counted))+extra;
+  /* quadrimestre corrente: solo lezioni da gennaio 2027 */
+  const tot=sum(ALL.filter(l=>counted(l)&&l.date>='2027-01-01'));
   let h='';
   if(next){
     const s=status(next);
