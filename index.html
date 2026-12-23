@@ -696,7 +696,7 @@ async function checkMail(){
       MAIL.step=`Leggo la mail ${i+1} di ${msgs.length}…`;render();
       const full=await gmail(MCP,'get_message',{messageId:m.id,messageFormat:'RAW'});
       const raw=findRaw(full); if(!raw) continue;
-      const atts=rawToAttachments(raw).filter(a=>/prima/i.test(a.filename)&&(/\.pdf$/i.test(a.filename)||a.mime==='application/pdf'));
+      const atts=rawToAttachments(raw).filter(a=>(/prima/i.test(a.filename)||(/orario/i.test(a.filename)&&!/seconda/i.test(a.filename)))&&(/\.pdf$/i.test(a.filename)||a.mime==='application/pdf'));
       for(const a of atts){
         const doc=await lib.getDocument({data:a.bytes,disableFontFace:true,isEvalSupported:false}).promise;
         const r=await ciofsExtract(await doc.getPage(1),'SANNA');
@@ -709,7 +709,7 @@ async function checkMail(){
         nPdf++;
       }
     }
-    if(!nPdf){MAIL={busy:false,msg:`Ho letto ${msgs.length} mail ma non ho trovato PDF con “PRIMA” nel nome.`,report:null};render();return}
+    if(!nPdf){MAIL={busy:false,msg:`Ho letto ${msgs.length} mail ma non ho trovato PDF di orario.`,report:null};render();return}
     // confronto
     const pw=STATE.pdfWeeks||{};
     const rep={weeks:[],same:0,orphan:0,found};
@@ -726,8 +726,8 @@ async function checkMail(){
       rep.weeks.push(Object.assign({},nw,{isNew,removed,added,changed,oldH:cur.reduce((s,l)=>s+l.end-l.start,0),newH:nw.lessons.reduce((s,l)=>s+l.end-l.start,0)}));
     });
     STATE.lastCheck=Date.now();
-    if(!rep.weeks.length){MAIL={busy:false,msg:`Tutto già aggiornato: ${nPdf} PDF “PRIMA” letti da ${msgs.length} mail, nessuna differenza con i dati dell'app.`,report:null};render();return}
-    MAIL={busy:false,msg:`Ho letto ${nPdf} PDF “PRIMA” da ${msgs.length} mail. Ecco cosa cambia:`,report:rep};render();
+    if(!rep.weeks.length){MAIL={busy:false,msg:`Tutto già aggiornato: ${nPdf} PDF di orario letti da ${msgs.length} mail, nessuna differenza con i dati dell'app.`,report:null};render();return}
+    MAIL={busy:false,msg:`Ho letto ${nPdf} PDF di orario da ${msgs.length} mail. Ecco cosa cambia:`,report:rep};render();
   }catch(e){
     MAIL={busy:false,err:true,msg:e&&e.plain?esc(e.message):errText(e),report:null};render();
   }
