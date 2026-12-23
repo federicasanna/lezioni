@@ -874,7 +874,7 @@ function mailCard(){
     h+=`<div class="card" style="margin-top:10px"><b>Collega Google</b><div class="room" style="margin:4px 0 8px">Incolla il Client ID creato su Google Cloud (finisce con .apps.googleusercontent.com).</div>
       <div class="editor" style="margin:0"><label class="full">Client ID<input id="gcid" value="${esc(STATE.googleClientId||'')}" placeholder="123…-abc.apps.googleusercontent.com"></label>
       <div class="acts"><button class="btn-save" data-gsave>Salva</button>${STATE.googleClientId?'<button class="btn-cancel" data-gcancel>Annulla</button>':''}</div></div></div>`;
-  }else h+=`<div class="room" style="margin-top:6px;text-align:right"><button class="st-btn" data-gcfg style="color:var(--muted);font-size:12px;text-decoration:underline">Impostazioni Google</button></div>`;
+  }else h+=`<div class="room" style="margin-top:6px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:12px">Versione 23/12 · <button class="st-btn" data-reload style="color:var(--muted);font-size:12px;text-decoration:underline">Ricarica app</button></span><button class="st-btn" data-gcfg style="color:var(--muted);font-size:12px;text-decoration:underline">Impostazioni Google</button></div>`;
   return h;
 }
 let G_SHOWCFG=false;
@@ -882,6 +882,7 @@ document.addEventListener('click',e=>{
   const q=s=>e.target.closest(s);
   if(q('[data-gsave]')){const v=(document.getElementById('gcid').value||'').trim();STATE.googleClientId=v;G_CLIENT=null;G_TOKEN=null;G_SHOWCFG=false;persist();render();e.stopImmediatePropagation();return}
   if(q('[data-gcancel]')){G_SHOWCFG=false;render();e.stopImmediatePropagation();return}
+  if(q('[data-reload]')){e.stopImmediatePropagation();location.replace(location.pathname+'?v='+Date.now()+location.hash);return}
   if(q('[data-gcfg]')){G_SHOWCFG=true;render();e.stopImmediatePropagation();return}
   if(q('[data-mail]')){e.stopImmediatePropagation();if(MAIL.busy)return;withGoogle(()=>checkMail());return}
   if(q('[data-apply]')){e.stopImmediatePropagation();if(calPlan().length||MAIL.report&&MAIL.report.weeks.some(w=>addDays(w.mon,4)>=CAL_FROM))withGoogle(()=>applyUpdate());else applyUpdate();return}
